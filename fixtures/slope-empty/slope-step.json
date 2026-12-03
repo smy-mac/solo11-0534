@@ -1,0 +1,15 @@
+{
+  "scene_id": "slope-empty",
+  "request_id": "slope-step",
+  "expected_version": 1,
+  "data": {
+    "T": 0,
+    "deposits": {
+      "A": {
+        "solid_kg": 0,
+        "liquid_kg": 8
+      }
+    }
+  },
+  "tick": 1
+}

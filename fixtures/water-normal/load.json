@@ -1,0 +1,26 @@
+{
+  "scene_id": "water-normal",
+  "request_id": "load",
+  "expected_version": 0,
+  "data": {
+    "mode": "water",
+    "name": "十升等值台架",
+    "water": {
+      "initial_L": 10,
+      "H0_m": 12,
+      "b": 1,
+      "branches": {
+        "A": {
+          "rated_L_s": 4,
+          "r": 1,
+          "hmin_m": 4
+        },
+        "B": {
+          "rated_L_s": 4,
+          "r": 1,
+          "hmin_m": 4
+        }
+      }
+    }
+  }
+}

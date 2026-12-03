@@ -1,0 +1,21 @@
+{
+  "scene_id": "gun-normal",
+  "request_id": "gun-step",
+  "expected_version": 1,
+  "data": {
+    "gun": "A",
+    "control": {
+      "q": 4,
+      "a": 1,
+      "air_kg": 10
+    },
+    "supply_L": 40,
+    "weather": {
+      "T": -4,
+      "RH": 100,
+      "w": 0
+    },
+    "outlet": "集液桶"
+  },
+  "tick": 1
+}

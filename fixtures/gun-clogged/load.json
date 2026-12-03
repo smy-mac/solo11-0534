@@ -1,0 +1,12 @@
+{
+  "scene_id": "gun-clogged",
+  "request_id": "load",
+  "expected_version": 0,
+  "data": {
+    "mode": "gun",
+    "name": "堵塞台架",
+    "guns": {
+      "A": 4
+    }
+  }
+}

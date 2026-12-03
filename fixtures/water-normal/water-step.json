@@ -1,0 +1,13 @@
+{
+  "scene_id": "water-normal",
+  "request_id": "water-step",
+  "expected_version": 1,
+  "data": {
+    "requests": {
+      "A": 4,
+      "B": 4
+    },
+    "outlet": "量桶"
+  },
+  "tick": 1
+}

@@ -1,0 +1,13 @@
+{
+  "scene_id": "slope-normal",
+  "request_id": "load",
+  "expected_version": 0,
+  "data": {
+    "mode": "slope",
+    "name": "松雪台架",
+    "areas": {
+      "A": 10,
+      "B": 10
+    }
+  }
+}

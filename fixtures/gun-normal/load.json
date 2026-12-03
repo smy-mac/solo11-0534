@@ -1,0 +1,12 @@
+{
+  "scene_id": "gun-normal",
+  "request_id": "load",
+  "expected_version": 0,
+  "data": {
+    "mode": "gun",
+    "name": "雾化台架",
+    "guns": {
+      "A": 4
+    }
+  }
+}
