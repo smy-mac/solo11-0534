@@ -67,3 +67,20 @@ python3 -B -m snowmaking --db "$work/snow.db" water show --scene water-normal --
 任务 `start` 建立 `RUNNING`。有参与枪故障时进入 `PAUSED`，优先于达标。否则累计达标进入 `COMPLETE`。`resume` 要求所有参与枪已就绪，剩余量为零时转 `COMPLETE`，否则转 `RUNNING`。`cancel` 可将 `RUNNING` 或 `PAUSED` 转为 `CANCELLED`。暂停、结束或无任务时，两枪显式零请求仍可推进拍号并处理融雪。独立步进只适用于对应台架，联合步进统一使用 `job tick`。
 
 成功与已受理设备故障退出 0。输入错误、业务拒绝或审计不一致退出 2。可重试存储故障退出 3。验收不足通过 `passed` 和 `failed` 表达，退出 0。使用同一 ID 和相同规范化 JSON 重试会返回原回执。异文冲突、旧版本、已结算拍或跳拍拒绝。修改已拒绝请求需使用新 ID。`audit` 以只读快照读取原库，在临时库重放成功写入，逐实体比较分录和投影，并核对水和各相质量的全期守恒。
+
+### 排水核对与交班签法
+
+`audit` 在严格比较失败时仍返回同一只读快照中的 `drainage_review`；健康账也在 `code: OK` 的结果里携带它。每拍每格把 `snowmaking/slope.py` 的两次结算分开核对：`deposition_runoff` 是沉积结算后的排液，`melt_runoff` 是融雪结算后的排液，两者之间的状态就是该拍 `deposited`。
+
+| 字段 | 含义 |
+| --- | --- |
+| `status: EVIDENCED` | 原库留存的分录支持这个量。 |
+| `status: MODEL_ONLY` | 没有留存依据；只有重放/模型重算给出这个量，`recorded_kg` 为 `null`。 |
+| `status: CONFLICT` | 留存证据彼此冲突，或与该格连续的拍间状态冲突；`reasons` 给出原因。 |
+| `continuity` | `before` 与上一次结算的拍末状态是否衔接；合法压实按压实后的状态接续。断点只落在真正变化的那一格那一拍。 |
+| `signed` / `signature_basis` | 只有 `EVIDENCED` 且 `continuity` 连续的分段量才签字，依据为 `CONTINUOUS_CELL_EVIDENCE`。 |
+| `handover` | 班组可直接引用的清单：`signed`、`model_only`、`conflicts`，每条都带场景、格、拍、分录和 `drain`。 |
+
+默认签法是**逐格连续证据**（`DRAINAGE_POLICY = CONTINUOUS_CELL_EVIDENCE`）：缺账时只签有连续格内证据的分段量，其余数字只作为模型重算或冲突列出。严格审计仍按原规则判定失败：`entity` 指向缺失或不同的第一处分录，`sequence` 是原始事件序；`drainage_review` 只是同一快照里的附加核对，绝不会把账差写成分录，也不会回写副本。
+
+重放只作模型对照：重放库生成的分录，以及原步进回执里重复携带的同一结算结果，都不算新增实绩。只有原库中保存的 `melt_entries` / `runoff_entries` / `pack_receipts` 才是留存证据。
