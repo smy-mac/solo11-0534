@@ -57,6 +57,7 @@ def cancel(ctx, data):
 
 def tick(ctx, data):
     fields(data, 'weather', 'guns')
+    signed = slope.gate_tick(ctx, data)
     atmosphere = weather(data['weather'])
     controls = fields(data['guns'], *SIDES)
     row = active(ctx)
@@ -89,4 +90,6 @@ def tick(ctx, data):
                  melt_entries=list(SIDES), runoff_entries=list(SIDES))
     ctx.fact('job_ticks', dict(job_id=row['job_id'] if row else None, evidence=links,
                               landed_solid_kg=snow['landed_solid_kg'], job=row))
+    if signed is not None:
+        slope.advance(ctx, signed)
     return dict(water=allocation, shots=shots, slope=snow, job=row)

@@ -36,6 +36,8 @@ python3 -B -m snowmaking --db "$work/snow.db" water show --scene water-normal --
 | `gun repair` | `{"gun":"A","generation":1,"dry":true,"clear":true}` |
 | `slope step` | `{"T":0,"deposits":{"A":{"solid_kg":32,"liquid_kg":8}}}` |
 | `slope pack` | `{"cells":["A"]}` |
+| `slope plan` | `{"targets":{"A":"0.010","B":"0.009"},"tiers":[2,10],"ticks":[{"weather":{"T":-4,"RH":100,"w":0},"guns":{"A":{"q":0,"a":1,"air_kg":10},"B":{"q":1,"a":1,"air_kg":10}}}]}` |
+| `slope haul` | `{"solid_kg":10}` |
 | `job start` | `{"job_id":"morning","target_kg":32,"guns":["A"]}` |
 | `job tick` | `{"weather":{"T":-4,"RH":100,"w":0},"guns":{"A":{"q":4,"a":1,"air_kg":10},"B":{"q":0,"a":1,"air_kg":0}}}` |
 | `job resume` | `{"job_id":"morning"}` |
@@ -56,9 +58,14 @@ python3 -B -m snowmaking --db "$work/snow.db" water show --scene water-normal --
 | `areas`, `deposits`, `cells` | 正面积 m²，各配置格的合成固液输入 kg，非空且无重复的格集合。联合拍按风向转运 `abs(w)/2`，越界记场外。新雪体积增量 `ΔM/100` m³，液体保留到 `M/4`。 |
 | `--target` | 正目标厚度 m。压实将体积降至 `M/200` m³，厚度为体积除面积。验收要求有雪、已压实、达到厚度且含水率 `U/(M+U)≤1/5`。 |
 | `target_kg`, `guns` | 任务目标 [1,10000] kg 和非空、无重复的参与枪集合。仅计当期场内累计固态落量。 |
+| `targets`, `tiers`, `ticks` | 整备单：两格各自的最低开放厚度 m，允许从 A 向 B 搬运的固态 kg 档位（可不搬，至多搬一次），一至两条排定的 `job tick` 输入。 |
 | `dry`, `clear` | 当前故障代维修的干燥、畅通见证，均需 JSON `true`。 |
 
 数量接受 JSON 整数或最多六位小数的十进制字符串，绝对值上限 10000。整数专用字段使用 JSON 整数。输入中的零供水、供气和风必须显式提供。数量输出采用约分分数字符串，未定义测量为 `null`。每拍沉积排液后融化 `min(M,max(T,0))` kg，体积按剩余固态比例缩减，融水再按新 `M/4` 排液。
+
+### 保通整备单
+
+联合场景中 `slope plan` 从当前实账签发保通整备单：随后一至两拍补喷已排定，装运至多一次（也可不搬），每拍前的施工间隙和最后一拍后的收尾间隙各最多压实一格，同一间隙既搬又压按实际先后核定。每次搬运、压实、补喷办完时至少一格按验收口径合格，结案时两格都合格。出单前模拟全部候选次序，默认偏好尽早让两格同时合格、其次为 A 多留余雪；查不到走得通的安排按 `PLAN_INFEASIBLE` 退单且不改任何账。回执给出采用的施工次序、每一步做完可通行的格以及结案余雪。签单只保存安排；搬运走 `slope haul` 实报，压实和补喷仍走 `slope pack`、`job tick`，须严格按签发次序且补喷输入与排定一致，否则按 `PLAN_ACTION_DUE`、`PLAN_TICK_MISMATCH` 拒绝。搬运按出发时 A 格固态质量比例同时扣取液态质量和原地体积（留在 A 的雪密度不变），铲起的雪在 B 按松雪体积入格，随车液体并入 B 后按沉积排水上限结清；不推进拍号，不计任务落量。最后一项实报完成且两格合格即结案。没有整备单的场景造雪、压实照旧。
 
 ### 状态及回执
 

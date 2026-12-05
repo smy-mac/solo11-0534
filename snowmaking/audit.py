@@ -96,6 +96,15 @@ def ledger(db, scene):
             equal('deposition_balance', mass(melt['before'])+solid+liquid, mass(melt['deposited'])+first)
             equal('melt_balance', mass(melt['deposited']), mass(melt['after'])+second)
             runoff += first+second
+    for row in db.execute('''SELECT h.event_id,h.data,e.sequence FROM haul_receipts h
+        JOIN events e ON e.scene_id=h.scene_id AND e.request_id=h.event_id
+        WHERE h.scene_id=? ORDER BY e.sequence''', (scene,)):
+        sequence = row['sequence']
+        receipt = json.loads(row['data'])
+        before = sum((mass(cell['before']) for cell in receipt['cells'].values()), F(0))
+        after = sum((mass(cell['after']) for cell in receipt['cells'].values()), F(0))
+        equal('haul_balance', before, after+F(receipt['runoff_kg']))
+        runoff += F(receipt['runoff_kg'])
     remaining = F(pool['remaining_L']) if pool else F(0)
     equal('reservoir_closing', prior_pool, remaining)
     stored = sum((mass(json.loads(row['data'])) for row in db.execute(

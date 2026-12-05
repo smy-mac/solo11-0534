@@ -9,18 +9,20 @@ from .values import SIDES, dumps, fields, identity, integer, require, Rejected
 PROJECTIONS = {
     'water': ('reservoirs', 'branches'),
     'gun': ('guns', 'gun_incidents'),
-    'slope': ('slope_cells',),
+    'slope': ('slope_cells', 'slope_plans'),
     'job': ('snow_jobs',),
 }
 FACTS = {
     'water': ('water_steps',),
     'gun': ('weather_steps', 'shot_steps', 'repair_receipts'),
-    'slope': ('deposition_entries', 'runoff_entries', 'melt_entries', 'pack_receipts', 'external_deposits'),
+    'slope': ('deposition_entries', 'runoff_entries', 'melt_entries', 'pack_receipts',
+              'external_deposits', 'haul_receipts'),
     'job': ('job_ticks', 'job_transitions'),
 }
 HANDLERS = {
     'water step': water.step, 'gun step': gun.step, 'gun repair': gun.repair,
-    'slope step': slope.step, 'slope pack': slope.pack, 'job start': job.start,
+    'slope step': slope.step, 'slope pack': slope.pack, 'slope plan': slope.plan,
+    'slope haul': slope.haul, 'job start': job.start,
     'job tick': job.tick, 'job resume': job.resume, 'job cancel': job.cancel,
 }
 STEPS = {'water step', 'gun step', 'slope step', 'job tick'}
@@ -161,7 +163,8 @@ def execute(db, action, request, checkpoint=None):
                 require(current is not None, 'UNKNOWN_SCENE')
                 component = action.split()[0]
                 require(current['mode'] == ('joint' if component == 'job' else component)
-                        or (current['mode'] == 'joint' and action in ('gun repair', 'slope pack')),
+                        or (current['mode'] == 'joint' and action in (
+                            'gun repair', 'slope pack', 'slope plan', 'slope haul')),
                         'MODE_MISMATCH')
                 if step is not None:
                     require(step > tick, 'TICK_ALREADY_SETTLED')
