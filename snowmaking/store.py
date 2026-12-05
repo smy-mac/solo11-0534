@@ -7,19 +7,21 @@ from . import gun, job, slope, water
 from .values import SIDES, dumps, fields, identity, integer, require, Rejected
 
 PROJECTIONS = {
-    'water': ('reservoirs', 'branches'),
+    'water': ('reservoirs', 'branches', 'water_tickets'),
     'gun': ('guns', 'gun_incidents'),
     'slope': ('slope_cells',),
     'job': ('snow_jobs',),
 }
 FACTS = {
-    'water': ('water_steps',),
+    'water': ('water_steps', 'water_test_tickets', 'water_test_shots'),
     'gun': ('weather_steps', 'shot_steps', 'repair_receipts'),
     'slope': ('deposition_entries', 'runoff_entries', 'melt_entries', 'pack_receipts', 'external_deposits'),
     'job': ('job_ticks', 'job_transitions'),
 }
 HANDLERS = {
-    'water step': water.step, 'gun step': gun.step, 'gun repair': gun.repair,
+    'water step': water.step, 'water test open': water.test_open,
+    'water test report': water.test_report,
+    'gun step': gun.step, 'gun repair': gun.repair,
     'slope step': slope.step, 'slope pack': slope.pack, 'job start': job.start,
     'job tick': job.tick, 'job resume': job.resume, 'job cancel': job.cancel,
 }
@@ -111,7 +113,12 @@ def load(ctx, data):
     sections = ('water', 'areas') if mode == 'joint' else {
         'water': ('water',), 'gun': ('guns',), 'slope': ('areas',),
     }[mode]
-    fields(data, 'mode', 'name', *sections)
+    required = ('mode', 'name', *sections)
+    # 联合场景可在加载时附带 water_test 段，加载即登记一张试水单并合成安排。
+    optional = ('water_test',) if mode == 'joint' else ()
+    require(type(data) is dict and all(key in data for key in required)
+            and set(data) <= set(required + optional), 'INVALID_FIELDS',
+            f'Expected fields: {", ".join(required + optional)}')
     name = identity(data['name'])
     ctx.db.execute('INSERT INTO scenes VALUES(?,?,?,?,0,0)', (ctx.scene, mode, name, dumps(data)))
     if mode in ('joint', 'water'):
@@ -125,6 +132,8 @@ def load(ctx, data):
         gun.configure(ctx, data['guns'])
     if mode in ('joint', 'slope'):
         slope.configure(ctx, data['areas'])
+    if mode == 'joint' and 'water_test' in data:
+        water.test_open(ctx, data['water_test'])
     return dict(mode=mode, name=name)
 
 
@@ -160,9 +169,13 @@ def execute(db, action, request, checkpoint=None):
             else:
                 require(current is not None, 'UNKNOWN_SCENE')
                 component = action.split()[0]
-                require(current['mode'] == ('joint' if component == 'job' else component)
-                        or (current['mode'] == 'joint' and action in ('gun repair', 'slope pack')),
-                        'MODE_MISMATCH')
+                mode_ok = current['mode'] == ('joint' if component == 'job' else component)
+                if not mode_ok and action.startswith('water test '):
+                    # 试水单在联合场景（或清水台架）内办理，沿用该场景泵与支路参数。
+                    mode_ok = current['mode'] in ('joint', 'water')
+                if not mode_ok and current['mode'] == 'joint' and action in ('gun repair', 'slope pack'):
+                    mode_ok = True
+                require(mode_ok, 'MODE_MISMATCH')
                 if step is not None:
                     require(step > tick, 'TICK_ALREADY_SETTLED')
                 require(expected == version, 'VERSION_CONFLICT')

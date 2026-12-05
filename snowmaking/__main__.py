@@ -5,6 +5,7 @@ from pathlib import Path
 
 from .audit import audit
 from .demo import demo
+from . import water
 from .store import connect, execute, initialize, snapshot
 from .values import dumps, integer, read_json, Rejected
 
@@ -36,6 +37,14 @@ def parser():
                     child.add_argument('--target', required=True)
             else:
                 child.add_argument('--input', required=True, type=Path)
+    test_group = commands.add_parser('water-test', help='试水单：开单、报读数、查结案依据')\
+        .add_subparsers(dest='verb', required=True)
+    for verb in ('open', 'report'):
+        child = test_group.add_parser(verb)
+        child.add_argument('--input', required=True, type=Path)
+    test_show = test_group.add_parser('show')
+    test_show.add_argument('--scene', required=True)
+    test_show.add_argument('--ticket')
     return root
 
 
@@ -51,13 +60,18 @@ def main(argv=None):
                 if component in ('init', 'demo'):
                     initialize(db)
                     result = dict(code='OK', schema_version=1) if component == 'init' else demo(db)
+                elif component == 'water-test' and verb == 'show':
+                    result = water.test_show(db, args.scene, args.ticket)
                 elif verb == 'show':
                     tick = integer(args.tick) if args.tick is not None else None
                     result = snapshot(db, component, args.scene, tick=tick)
                 elif verb == 'check':
                     result = snapshot(db, component, args.scene, cells=args.cells, target=args.target)
                 else:
-                    action = component if verb is None else f'{component} {verb}'
+                    if component == 'water-test':
+                        action = f'water test {verb}'
+                    else:
+                        action = component if verb is None else f'{component} {verb}'
                     result = execute(db, action, read_json(args.input.read_text(encoding='utf-8')))
         status = 0 if result['code'] == 'OK' else 2
     except Rejected as error:

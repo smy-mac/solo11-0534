@@ -67,6 +67,12 @@ def tick(ctx, data):
         q = integer(control['q'], 0, ctx.get('guns', side)['rated_L_s'])
         require(not q or (running and side in row['guns']), 'REQUEST_NOT_AUTHORIZED', side)
         requests[side] = q
+    if any(q > 0 for q in requests.values()):
+        open_tickets = [ticket for ticket in ctx.rows('water_tickets').values()
+                        if ticket.get('status') == 'OPEN']
+        if open_tickets:
+            require(False, 'WATER_TEST_OPEN',
+                    f"water test ticket {open_tickets[0]['ticket_id']} not closed")
     ctx.fact('weather_steps', data['weather'])
     plans = {side: gun.prepare(ctx, side, controls[side], atmosphere) for side in SIDES}
     allocation = water.allocate(ctx, requests, {s: p['gated'] for s, p in plans.items()})
