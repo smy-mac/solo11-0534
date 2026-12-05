@@ -8,7 +8,7 @@ from .values import SIDES, dumps, fields, identity, integer, require, Rejected
 
 PROJECTIONS = {
     'water': ('reservoirs', 'branches'),
-    'gun': ('guns', 'gun_incidents'),
+    'gun': ('guns', 'equipment', 'gun_incidents'),
     'slope': ('slope_cells',),
     'job': ('snow_jobs',),
 }
@@ -21,9 +21,10 @@ FACTS = {
 HANDLERS = {
     'water step': water.step, 'gun step': gun.step, 'gun repair': gun.repair,
     'slope step': slope.step, 'slope pack': slope.pack, 'job start': job.start,
-    'job tick': job.tick, 'job resume': job.resume, 'job cancel': job.cancel,
+    'job tick': job.tick, 'job supplement': job.relief, 'job resume': job.resume,
+    'job cancel': job.cancel,
 }
-STEPS = {'water step', 'gun step', 'slope step', 'job tick'}
+STEPS = {'water step', 'gun step', 'slope step', 'job tick', 'job supplement'}
 PROJECTION_TABLES = tuple(table for tables in PROJECTIONS.values() for table in tables)
 FACT_TABLES = tuple(table for tables in FACTS.values() for table in tables)
 
@@ -111,13 +112,14 @@ def load(ctx, data):
     sections = ('water', 'areas') if mode == 'joint' else {
         'water': ('water',), 'gun': ('guns',), 'slope': ('areas',),
     }[mode]
-    fields(data, 'mode', 'name', *sections)
+    fields(data, 'mode', 'name', *sections, *(('equipment',) if mode == 'joint' and 'equipment' in data else ()))
     name = identity(data['name'])
     ctx.db.execute('INSERT INTO scenes VALUES(?,?,?,?,0,0)', (ctx.scene, mode, name, dumps(data)))
     if mode in ('joint', 'water'):
         water.configure(ctx, data['water'])
     if mode == 'joint':
-        gun.configure(ctx, {side: branch['rated_L_s'] for side, branch in ctx.rows('branches').items()})
+        gun.configure(ctx, {side: branch['rated_L_s'] for side, branch in ctx.rows('branches').items()},
+                      data.get('equipment'))
         fields(data['areas'], *SIDES)
     if mode == 'gun':
         require(type(data['guns']) is dict and len(data['guns']) == 1

@@ -13,11 +13,12 @@ def configure(ctx, config):
         fields(branch, 'rated_L_s', 'r', 'hmin_m')
         r = qty(branch['r'])
         require(r > 0, 'NONPOSITIVE_RESISTANCE')
-        ctx.put('branches', side, dict(r=r, rated_L_s=integer(branch['rated_L_s'], 1, 50),
-                                       hmin_m=qty(branch['hmin_m'])))
+        row = dict(r=r, rated_L_s=integer(branch['rated_L_s'], 1, 50), hmin_m=qty(branch['hmin_m']))
+        ctx.put('branches', side, row)
 
 
-def allocate(ctx, requests, gated, outlet=None):
+def plan(ctx, requests, gated, outlet=None):
+    """Resolve the network for one tick without touching the ledger."""
     pool = ctx.get('reservoirs', 'pool')
     inventory = F(pool['remaining_L'])
     h0, b = F(pool['H0_m']), F(pool['b'])
@@ -62,12 +63,18 @@ def allocate(ctx, requests, gated, outlet=None):
                            capacity_L_s=F(capacity[side]), flow_L_s=F(q), water_L=F(q*10),
                            loss_m=loss, nozzle_m=head-loss if q else None,
                            reason=None if q else 'NO_FLOW')
-    pool['remaining_L'] = inventory - 10*total
-    ctx.put('reservoirs', 'pool', pool)
-    ctx.checkpoint('after_water_update')
     record = dict(pump='RUNNING' if total else 'STOPPED', head_m=head, reasons=reasons,
                   total_L_s=F(total), unlimited_L_s=F(unlimited), out_L=F(10*total),
-                  before_L=inventory, after_L=pool['remaining_L'], branches=flows, outlet=outlet)
+                  before_L=inventory, after_L=inventory-10*total, branches=flows, outlet=outlet)
+    return record
+
+
+def allocate(ctx, requests, gated, outlet=None):
+    record = plan(ctx, requests, gated, outlet)
+    pool = ctx.get('reservoirs', 'pool')
+    pool['remaining_L'] = record['after_L']
+    ctx.put('reservoirs', 'pool', pool)
+    ctx.checkpoint('after_water_update')
     ctx.fact('water_steps', record)
     return record
 

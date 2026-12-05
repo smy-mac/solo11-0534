@@ -23,7 +23,7 @@ def parser():
     commands.add_parser('load').add_argument('--input', required=True, type=Path)
     for name, verbs in {'water': ('step', 'show'), 'gun': ('step', 'repair', 'show'),
                          'slope': ('step', 'pack', 'check', 'show'),
-                         'job': ('start', 'tick', 'resume', 'cancel', 'show')}.items():
+                         'job': ('start', 'tick', 'supplement', 'resume', 'cancel', 'show')}.items():
         group = commands.add_parser(name).add_subparsers(dest='verb', required=True)
         for verb in verbs:
             child = group.add_parser(verb)
