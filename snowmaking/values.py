@@ -6,9 +6,10 @@ SIDES = ('A', 'B')
 
 
 class Rejected(ValueError):
-    def __init__(self, code, detail=None):
+    def __init__(self, code, detail=None, extra=None):
         super().__init__(detail or code)
         self.code = code
+        self.extra = extra
 
 
 def require(condition, code, detail=None):

@@ -58,18 +58,32 @@ def settle(ctx, sources, T):
     return dict(cells=output, landed_solid_kg=sum((pair[0] for pair in deposits.values()), F(0)))
 
 
-def drift(ctx, shots, T, wind):
+def drift_sources(shots, wind):
+    """Pure wind routing for a beat: returns the ``sources`` map consumed by
+    :func:`settle` plus in-field/offsite solid totals (pre-melt)."""
     sources = {}
     fraction = F(abs(wind), 2)
+    landed = F(0)
+    offsite = F(0)
     for index, side in enumerate(SIDES):
         shot = shots[side]
-        solid, liquid = shot['solid_kg'], shot['liquid_kg']
+        solid, liquid = F(shot['solid_kg']), F(shot['liquid_kg'])
         destinations = {side: (solid*(1-fraction), liquid*(1-fraction))}
         if wind:
             neighbor = index + (1 if wind > 0 else -1)
             target = SIDES[neighbor] if 0 <= neighbor < len(SIDES) else 'offsite'
             destinations[target] = (solid*fraction, liquid*fraction)
         sources[side] = destinations
+        for destination, (part_solid, _) in destinations.items():
+            if destination in SIDES:
+                landed += part_solid
+            else:
+                offsite += part_solid
+    return sources, landed, offsite
+
+
+def drift(ctx, shots, T, wind):
+    sources, _, _ = drift_sources(shots, wind)
     return settle(ctx, sources, T)
 
 

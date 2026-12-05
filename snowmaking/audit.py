@@ -98,11 +98,23 @@ def ledger(db, scene):
             runoff += first+second
     remaining = F(pool['remaining_L']) if pool else F(0)
     equal('reservoir_closing', prior_pool, remaining)
+    gas_initial = gas_remaining = gas_used = F(0)
+    cylinder_rows = db.execute('SELECT entity_id,data FROM cylinders WHERE scene_id=?', (scene,)).fetchall()
+    if cylinder_rows:
+        for row in cylinder_rows:
+            cylinder = json.loads(row['data'])
+            gas_initial += F(cylinder['initial_kg'])
+            gas_remaining += F(cylinder['remaining_kg'])
+        for row in db.execute('SELECT data FROM shot_steps WHERE scene_id=?', (scene,)):
+            shot = json.loads(row['data'])
+            gas_used += F(shot['air_kg'])
+        equal('cylinder_gas', gas_initial - gas_remaining, gas_used)
     stored = sum((mass(json.loads(row['data'])) for row in db.execute(
         'SELECT data FROM slope_cells WHERE scene_id=?', (scene,))), F(0))
     equal('full_mass_balance', opening+external, remaining+stored+exported+runoff)
     return dict(initial_kg=opening, external_kg=external, pool_kg=remaining, cells_kg=stored,
-                outlets_and_offsite_kg=exported, runoff_kg=runoff)
+                outlets_and_offsite_kg=exported, runoff_kg=runoff,
+                gas_initial_kg=gas_initial, gas_remaining_kg=gas_remaining, gas_used_kg=gas_used)
 
 
 def audit(path):

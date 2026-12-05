@@ -10,18 +10,19 @@ PROJECTIONS = {
     'water': ('reservoirs', 'branches'),
     'gun': ('guns', 'gun_incidents'),
     'slope': ('slope_cells',),
-    'job': ('snow_jobs',),
+    'job': ('snow_jobs', 'supply_orders', 'cylinders'),
 }
 FACTS = {
     'water': ('water_steps',),
     'gun': ('weather_steps', 'shot_steps', 'repair_receipts'),
     'slope': ('deposition_entries', 'runoff_entries', 'melt_entries', 'pack_receipts', 'external_deposits'),
-    'job': ('job_ticks', 'job_transitions'),
+    'job': ('job_ticks', 'job_transitions', 'supply_order_log'),
 }
 HANDLERS = {
     'water step': water.step, 'gun step': gun.step, 'gun repair': gun.repair,
     'slope step': slope.step, 'slope pack': slope.pack, 'job start': job.start,
     'job tick': job.tick, 'job resume': job.resume, 'job cancel': job.cancel,
+    'job order': job.order,
 }
 STEPS = {'water step', 'gun step', 'slope step', 'job tick'}
 PROJECTION_TABLES = tuple(table for tables in PROJECTIONS.values() for table in tables)
@@ -108,10 +109,17 @@ def load(ctx, data):
     require('mode' in data, 'INVALID_FIELDS')
     mode = data['mode']
     require(mode in ('joint', 'water', 'gun', 'slope'), 'INVALID_MODE')
-    sections = ('water', 'areas') if mode == 'joint' else {
-        'water': ('water',), 'gun': ('guns',), 'slope': ('areas',),
-    }[mode]
-    fields(data, 'mode', 'name', *sections)
+    if mode == 'joint':
+        require(set(data) <= {'mode', 'name', 'water', 'areas', 'gas'}
+                and {'mode', 'name', 'water', 'areas'} <= set(data), 'INVALID_FIELDS')
+        gas = data.get('gas')
+        if gas is not None:
+            fields(gas, 'enabled')
+            require(gas['enabled'] is True, 'INVALID_GAS_CONFIG',
+                    'Shared cylinder requires gas.enabled=true')
+    else:
+        sections = {'water': ('water',), 'gun': ('guns',), 'slope': ('areas',)}[mode]
+        fields(data, 'mode', 'name', *sections)
     name = identity(data['name'])
     ctx.db.execute('INSERT INTO scenes VALUES(?,?,?,?,0,0)', (ctx.scene, mode, name, dumps(data)))
     if mode in ('joint', 'water'):
@@ -178,6 +186,8 @@ def execute(db, action, request, checkpoint=None):
             db.execute('ROLLBACK TO domain')
             result = dict(code=error.code, detail=str(error), scene_id=scene, evidence_id=event,
                           version=version, tick=tick)
+            if error.extra:
+                result.update(error.extra)
         db.execute('RELEASE domain')
         receipt = dumps(result)
         db.execute('INSERT INTO events(scene_id,request_id,action,fingerprint,input,accepted,receipt) '

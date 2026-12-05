@@ -54,9 +54,14 @@ def prepare(ctx, side, data, atmosphere):
                 rate=f, T=T, reasons=reasons, before=before)
 
 
-def spray(ctx, side, plan, water, outlet=None, offered=None):
-    gun = ctx.get('guns', side)
-    air = min(plan['available_air_kg'], water/5)
+def settle_shot(plan, water):
+    """Pure solid/liquid settlement for one delivered water amount.
+
+    Mirrors :func:`spray` without touching gun state or facts, so the supply
+    order planner can re-check gas use and icing for every candidate split.
+    """
+    water = F(water)
+    air = min(F(plan['available_air_kg']), water/5)
     ceiling = plan['rate'] * water
     solid = min(ceiling, 5*air)
     liquid = water-solid
@@ -65,13 +70,25 @@ def spray(ctx, side, plan, water, outlet=None, offered=None):
         reasons.append('WET_BULB_CEILING')
     if solid < ceiling:
         reasons.append('AIR_LIMIT')
-    if water and plan['T'] <= -3 and liquid > 10:
-        incident(ctx, side, gun, 'ICED')
+    iced = bool(water and plan['T'] <= -3 and liquid > 10)
+    if iced:
         reasons.append('ICED')
+    return dict(air_kg=air, solid_kg=solid, liquid_kg=liquid, reasons=reasons, iced=iced)
+
+
+def spray(ctx, side, plan, water, outlet=None, offered=None, meta=None):
+    gun = ctx.get('guns', side)
+    settled = settle_shot(plan, water)
+    air, solid, liquid = settled['air_kg'], settled['solid_kg'], settled['liquid_kg']
+    reasons = settled['reasons']
+    if settled['iced']:
+        incident(ctx, side, gun, 'ICED')
     row = dict(plan, q=F(plan['q']), gated=F(plan['gated']), gun=side, water_kg=water,
                air_kg=air, unused_air_kg=plan['available_air_kg']-air,
                solid_kg=solid, liquid_kg=liquid, state=gun['state'], generation=gun['generation'],
                reasons=reasons, outlet=outlet)
+    if meta:
+        row.update(meta)
     if offered is not None:
         row.update(offered_L=offered, unused_supply_L=offered-water)
     ctx.fact('shot_steps', row, side)

@@ -37,7 +37,9 @@ python3 -B -m snowmaking --db "$work/snow.db" water show --scene water-normal --
 | `slope step` | `{"T":0,"deposits":{"A":{"solid_kg":32,"liquid_kg":8}}}` |
 | `slope pack` | `{"cells":["A"]}` |
 | `job start` | `{"job_id":"morning","target_kg":32,"guns":["A"]}` |
+| `job order` | 见下文“共用气瓶与两段供气单” |
 | `job tick` | `{"weather":{"T":-4,"RH":100,"w":0},"guns":{"A":{"q":4,"a":1,"air_kg":10},"B":{"q":0,"a":1,"air_kg":0}}}` |
+| `job tick`（供气单拍） | 在普通 tick 的 `data` 内加 `"order_id":"order-1"`；补喷可再加 `"min_landed_kg":"8"` 或 `"kind":"supplement"` |
 | `job resume` | `{"job_id":"morning"}` |
 | `job cancel` | `{"job_id":"morning"}` |
 
@@ -59,6 +61,40 @@ python3 -B -m snowmaking --db "$work/snow.db" water show --scene water-normal --
 | `dry`, `clear` | 当前故障代维修的干燥、畅通见证，均需 JSON `true`。 |
 
 数量接受 JSON 整数或最多六位小数的十进制字符串，绝对值上限 10000。整数专用字段使用 JSON 整数。输入中的零供水、供气和风必须显式提供。数量输出采用约分分数字符串，未定义测量为 `null`。每拍沉积排液后融化 `min(M,max(T,0))` kg，体积按剩余固态比例缩减，融水再按新 `M/4` 排液。
+
+## 共用气瓶与两段供气单
+
+联合场景的 `load` 可显式启用共用气瓶：`"gas":{"enabled":true}`（不写 `gas` 的场景与旧版完全一致，普通 `job tick` 的请求和回执不变）。在一个 `RUNNING` 任务上可用 `job order` 办理一张两段供气单，`data` 最小结构：
+
+```json
+{
+  "job_id": "shift",
+  "order_id": "two-seg",
+  "cylinder_initial_kg": "7.2",
+  "opening_required_kg": "24",
+  "total_min_kg": "36",
+  "opening": {
+    "weather": {"T": -4, "RH": 100, "w": 0},
+    "guns": {"A": {"q_max": 4, "air_kg_max": 10}, "B": {"q_max": 4, "air_kg_max": 10}}
+  },
+  "closing": {
+    "gun": "B",
+    "weather": {"T": -3, "RH": 100, "w": 0},
+    "q_max": 3, "air_kg_max": 10
+  }
+}
+```
+
+规则（班组无需传策略开关）：
+
+- 登记时 `snowmaking/job.py` 对开工分法做纯试算（共用 `water.solve_flows` 水头/库存分水与 `gun.settle_shot` 固液结算，不写任何实账）：在各枪 `q_max`、`air_kg_max` 内枚举整数水请求，优先选总送水最少、其次总给气最少的可行分法，并为“开工交足 `opening_required_kg` 后，从拍后余水、余气和枪态仍能完成收尾”锁定一份最小收尾包。任一条件不满足，`job order` 直接返回 `SUPPLY_ORDER_INFEASIBLE`，不建单、不建气瓶账，池水/气瓶/枪态/任务落量原样。
+- 开工与收尾都用带 `order_id` 的 `job tick` 办理；tick 里的 `q`、`air_kg` 是上限，系统可选用更低的整数水请求和更低给气量，回执与单据记录实际控制值、各枪实送水、实耗气（`shot_steps.air_kg`）、固液和枪态。气瓶按各拍实耗气合计扣减（`cylinders` 投影），审计核对 `期初−余额 = 各拍实耗气之和`。
+- 两拍之间至多另报一拍临时补喷（同一单 `supplements<1`）。补喷可带 `min_landed_kg`：试算的**场内**固态达不到就整拍退回（`SUPPLEMENT_MIN_NOT_MET`，回执 `trial` 给出场内/出界量），事务回滚后拍号、版本、水气余额和单据落量都不变。
+- 选定的办理规则是“**先锁收尾兜底包，受理补喷按实际入格量抵账**”：补喷只有在其自身耗水耗气之后，按补喷前欠量仍能算出可行收尾包时才受理（即只能动用锁定之外的余量，否则 `SUPPLEMENT_RESERVE_BLOCKED` 整拍退回）；受理后按该拍实际场内落雪冲减 `remaining_kg`，并以拍后资源为新欠量重算收尾动作。风把固态吹到场外时（如 A 枪 `w=-2` 全部出界），水气照耗但抵账为 0。
+- 重送同一 `request_id` 的已受理请求只返回原回执（存储层幂等），不会再扣气或再抵一次欠量；被拒绝的请求可用新 `request_id` 改报。
+- 单据余额、各拍量和锁定/重算的收尾计划可在 tick 回执的 `result.supply_order` 中查到，也可用 `job show --scene ID` 查看 `state.supply_orders`、`state.cylinders` 与 `facts.supply_order_log`；`deposition_entries` 中 `destination='offsite'` 的分录区分出界量。
+
+紧库存验收口径（`tests/test_supply_order.py` 逐条复核）：50 L 水、7.2 kg 气时，开工选 `A 20 L/3.2 kg→16 kg、B 10 L/1.6 kg→8 kg`，实落 24 kg，拍后池 20 L、瓶 2.4 kg；40 L 期初时同一张单登记即退回。50/7.2 下 8 kg 补喷因耗尽收尾锁（B 收尾需 20 L/2.4 kg 交 12 kg）被退，随后 B 实送 20 L、耗气 2.4 kg、交 12 kg。60 L/8.8 kg 且开工 A 上限 3 L/s 时，开工余额为 30 L/4.0 kg；`w=-2` 的 8 kg 补喷全部出界被整拍退回，改报无风补喷受理（A 10 L/1.6 kg→场内 8 kg，新欠量 4 kg），收尾 B 仅实送 10 L、耗气 0.8 kg、交 4 kg，最终单据累计 36 kg。
 
 ### 状态及回执
 
